@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+from typing import Any
 
 import httpx
 
@@ -93,6 +94,17 @@ def _note_block(video_id: str, resp: httpx.Response) -> None:
     )
 
 
+async def _get(
+    client: httpx.AsyncClient | None, url: str, **kwargs: Any
+) -> httpx.Response:
+    """GET ``url`` on the caller's ``client`` to reuse its connection pool, or
+    on a throwaway client when there is none."""
+    if client is not None:
+        return await client.get(url, **kwargs)
+    async with http_client(timeout=15) as own:
+        return await own.get(url, **kwargs)
+
+
 async def fetch_oembed(
     video_id: str, client: httpx.AsyncClient | None = None
 ) -> dict[str, str] | None:
@@ -104,11 +116,7 @@ async def fetch_oembed(
     watch_url = f"https://www.youtube.com/watch?v={video_id}"
     params = {"url": watch_url, "format": "json"}
     try:
-        if client is None:
-            async with http_client(timeout=15) as own:
-                resp = await own.get(OEMBED_URL, params=params)
-        else:
-            resp = await client.get(OEMBED_URL, params=params)
+        resp = await _get(client, OEMBED_URL, params=params)
         resp.raise_for_status()
         data = resp.json()
     except Exception:
@@ -187,13 +195,8 @@ async def fetch_watch_page(
     requested at all."""
     if watch_blocked():
         return None
-    params = {"v": video_id}
     try:
-        if client is None:
-            async with http_client(timeout=15) as own:
-                resp = await own.get(WATCH_URL, params=params, headers=WATCH_HEADERS)
-        else:
-            resp = await client.get(WATCH_URL, params=params, headers=WATCH_HEADERS)
+        resp = await _get(client, WATCH_URL, params={"v": video_id}, headers=WATCH_HEADERS)
     except httpx.HTTPError as exc:
         log.warning("watch page lookup failed for %s: %r", video_id, exc)
         return None
