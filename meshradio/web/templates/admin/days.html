@@ -8,6 +8,9 @@
     <a href="/admin/days?untitled=1"{% if untitled %} aria-current="page"{% endif %}>Untitled only</a>
   </nav>
 </div>
+{% if pin %}
+<p class="small"><span class="chip">Pinned</span> <a href="/admin/days/{{ pin.date }}">{{ pin.date }}</a> is on Now Playing through {{ pin.until|day_label }}.</p>
+{% endif %}
 {% if months %}
 <nav class="tabs" aria-label="Month">
   {% for m in months[:18] %}
@@ -22,7 +25,7 @@
     {% for d in days %}
       <tr>
         <td class="mono">{{ d.date }}</td>
-        <td>{{ d.titles }}{% if d.titles.startswith("Untitled — ") %} <span class="chip warn">untitled</span>{% endif %}</td>
+        <td>{{ d.titles }}{% if d.titles.startswith("Untitled — ") %} <span class="chip warn">untitled</span>{% endif %}{% if pin and pin.date == d.date %} <span class="chip">pinned</span>{% endif %}</td>
         <td>{{ d.tracks }}</td>
         <td class="actions"><a class="btn" href="/admin/days/{{ d.date }}">Open</a></td>
       </tr>

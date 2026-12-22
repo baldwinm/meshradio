@@ -339,7 +339,24 @@ class WebContext:
             # Whole-day export, independent of playback — every song for the day,
             # not just what's still queued.
             "yt_export_url": yt_export_url(await self.db.tracks_for_day(day)),
+            "pinned": await self._pinned_context(day),
         }
+
+    async def _pinned_context(self, day: str) -> dict[str, Any] | None:
+        """While the day on screen is the one pinned from the admin page
+        (public site only): when the pin ends, and the newest day, so Now
+        Playing can still offer what the channel is doing today."""
+        if self.sessions is None:
+            return None
+        pin = await self.sessions.pin()
+        if pin is None or pin.date != day:
+            return None
+        newest = await self.sessions.newest_day()
+        latest = None
+        if newest is not None and newest != day:
+            titles = [t["title"] for t in await self.db.themes_for_day(newest)]
+            latest = {"date": newest, "titles": titles}
+        return {"until": pin.until, "latest": latest}
 
     # -- upcoming shows (concerts.py) -----------------------------------------
 

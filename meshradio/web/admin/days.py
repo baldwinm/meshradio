@@ -1,5 +1,5 @@
-"""Days and songs: retitle a day, correct or remove a song, retry one that
-failed, and put removed songs back."""
+"""Days and songs: retitle a day, pin one to Now Playing (public site),
+correct or remove a song, retry one that failed, and put removed songs back."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import asyncio
 import logging
 import sqlite3
 import time
+from datetime import date as Date
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -19,6 +21,7 @@ from ...media.cacher import drop_cache_file
 from ..admin_auth import ADMIN_PATH, AdminSettings
 from ..context import client_host, ctx_of
 from ..routes_api import unplayable_checks
+from ..sessions import Pin, SessionManager
 from .backups import snapshot_rows
 from .common import (
     ACTION_LABELS,
@@ -42,6 +45,10 @@ router = APIRouter(prefix=ADMIN_PATH)
 # of ten songs must not rotate every scheduled snapshot out of the keep count.
 PREREMOVE_SNAPSHOT_EVERY_S = 10 * 60
 
+# The furthest ahead a pin may run. Long enough for any season; short enough
+# that a typo in the year can't leave a day on Now Playing indefinitely.
+PIN_MAX_DAYS = 60
+
 
 @router.get("/days", response_class=HTMLResponse)
 async def days_list(request: Request, month: str = "", untitled: str = ""):
@@ -59,8 +66,9 @@ async def days_list(request: Request, month: str = "", untitled: str = ""):
     if not ISO_MONTH.match(month) or month not in months:
         month = months[0] if months else ""
     rows = [d for d in all_days if d["date"].startswith(month)]
+    pin = await ctx.sessions.pin() if ctx.sessions is not None else None
     return render(request, "days.html", token, section="days", days=rows,
-                  untitled=False, months=months, month=month)
+                  untitled=False, months=months, month=month, pin=pin)
 
 
 async def _day_or_404(request: Request, date: str) -> dict[str, Any]:
@@ -82,12 +90,16 @@ async def day_page(request: Request, date: str, done: int | None = None, error: 
     prev_day = known[index - 1] if index > 0 else None
     next_day = known[index + 1] if 0 <= index < len(known) - 1 else None
     banner = await ctx.db.admin_log_entry(done) if done else None
+    today = ctx.today()
     return render(
         request, "day.html", token, section="days",
         date=date, theme=theme, tracks=await ctx.db.tracks_for_day(date),
         untitled=theme["title"] == untitled_theme(date),
         prev_day=prev_day, next_day=next_day,
         banner=banner, labels=ACTION_LABELS, error=error,
+        pin=await ctx.sessions.pin() if ctx.sessions is not None else None,
+        today=today, pin_default=_pin_default(date, today),
+        pin_max=(Date.fromisoformat(today) + timedelta(days=PIN_MAX_DAYS)).isoformat(),
     )
 
 
@@ -115,6 +127,91 @@ async def rename_day(request: Request, date: str):
     )
     ctx.invalidate()
     return go(f"{ADMIN_PATH}/days/{date}", done=entry)
+
+
+# -- pinning a day to Now Playing (public site) --------------------------------
+
+
+def _sessions_or_404(request: Request) -> SessionManager:
+    """Pinning picks where visitors land, so it exists only where each visitor
+    has a player of their own: the public site. The Pi's one radio plays what
+    the room asks for."""
+    sessions = ctx_of(request).sessions
+    if sessions is None:
+        raise HTTPException(404, "pinning is for the public site")
+    return sessions
+
+
+def _pin_default(date: str, today: str) -> str:
+    """A week from the day itself, or today if that's already passed."""
+    return max((Date.fromisoformat(date) + timedelta(days=7)).isoformat(), today)
+
+
+def pin_error(date: str, until: str, today: str) -> str:
+    """Why ``until`` can't end a pin of ``date``, or '' when it can."""
+    if not ISO_DATE.match(until):
+        return "Give the last day as a date."
+    try:
+        last = Date.fromisoformat(until)
+    except ValueError:
+        return "Give the last day as a date."
+    if until < today:
+        return "The last day can't be in the past."
+    if until < date:
+        return "The last day can't be before the day itself."
+    if last > Date.fromisoformat(today) + timedelta(days=PIN_MAX_DAYS):
+        return f"A pin can run at most {PIN_MAX_DAYS} days from today."
+    return ""
+
+
+def pin_label(pin: Pin | None) -> str:
+    return f"{pin.date} through {pin.until}" if pin else "nothing pinned"
+
+
+@router.post("/days/{date}/pin")
+async def pin_day(request: Request, date: str):
+    _token, form = await checked_form(request)
+    sessions = _sessions_or_404(request)
+    ctx = ctx_of(request)
+    await _day_or_404(request, date)
+    page = f"{ADMIN_PATH}/days/{date}"
+    until = field(form, "until")
+    error = pin_error(date, until, ctx.today())
+    if error:
+        return go(page, error=error)
+    if date > ctx.today():
+        return go(page, error="Only a day that has happened can be pinned.")
+    if not await ctx.db.tracks_for_day(date):
+        return go(page, error="That day has no songs to play.")
+    before = await sessions.pin()
+    pin = Pin(date, until)
+    if pin == before:
+        return go(page)
+    await sessions.set_pin(pin)
+    entry = await ctx.db.log_admin(
+        "pin_day", ip=client_host(request), target=date,
+        before=pin_label(before), after=pin_label(pin),
+        undo={"pin": before.dump() if before else None},
+    )
+    return go(page, done=entry)
+
+
+@router.post("/days/{date}/unpin")
+async def unpin_day(request: Request, date: str):
+    _token, form = await checked_form(request)
+    sessions = _sessions_or_404(request)
+    ctx = ctx_of(request)
+    page = f"{ADMIN_PATH}/days/{date}" if ISO_DATE.match(date) else f"{ADMIN_PATH}/days"
+    before = await sessions.pin()
+    if before is None or before.date != date:
+        return go(page)
+    await sessions.set_pin(None)
+    entry = await ctx.db.log_admin(
+        "unpin_day", ip=client_host(request), target=date,
+        before=pin_label(before), after=pin_label(None),
+        undo={"pin": before.dump()},
+    )
+    return go(page, done=entry)
 
 
 # -- one song -----------------------------------------------------------------

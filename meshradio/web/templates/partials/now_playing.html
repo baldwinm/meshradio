@@ -3,8 +3,15 @@
    the date is its caption. #}
 <div class="day-banner">
   <div class="day-head">
-    <span class="day-date">{% if day == today %}Today · {% endif %}{{ day|day_label }}</span>
+    <span class="day-date">{% if pinned %}Featured · {% elif day == today %}Today · {% endif %}{{ day|day_label }}</span>
     <h2 class="day-theme">{{ theme_titles|join(" · ") or "No theme yet" }}</h2>
+    {# A day pinned from the admin page stays on Now Playing for a while;
+       today's playlist is still one press away. #}
+    {% if pinned and pinned.latest %}
+    <button class="subtle day-latest" type="button" hx-post="/api/play-day/{{ pinned.latest.date }}"
+            hx-swap="none" title="Play {{ pinned.latest.date|day_label }}'s songs"
+            data-toast="Playing {{ pinned.latest.date|day_label }}">{% if pinned.latest.date == today %}Today{% else %}{{ pinned.latest.date|day_label }}{% endif %}: {{ pinned.latest.titles|join(" · ") or "No theme yet" }} →</button>
+    {% endif %}
   </div>
   {% if yt_export_url %}
   <a class="btn-link day-export" href="{{ yt_export_url }}" target="_blank" rel="noopener"
