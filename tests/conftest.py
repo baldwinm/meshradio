@@ -6,6 +6,7 @@ from meshradio.bus import EventBus
 from meshradio.db import Database
 from meshradio.media import metadata
 from meshradio.runtime import clear_errors
+from meshradio.web import holiday
 
 # The browser tests need Playwright and Chromium, which the dev install
 # doesn't carry; CI runs them in a job of their own (see tests/browser).
@@ -23,6 +24,13 @@ async def db(tmp_path):
 @pytest.fixture
 def bus():
     return EventBus()
+
+
+@pytest.fixture(autouse=True)
+def _no_season(monkeypatch):
+    """Pages look the same whatever day the suite runs: no holiday skin
+    unless a test (test_holiday.py) puts one on."""
+    monkeypatch.setattr(holiday, "SEASONS", ())
 
 
 @pytest.fixture(autouse=True)

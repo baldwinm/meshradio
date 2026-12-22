@@ -244,10 +244,10 @@ device on your LAN — e.g. `http://meshradio.local:8080` if the Pi's hostname i
   default), **iTunes** or **Media Player**. The choice is kept in a cookie and
   applied on the server, so a page never flashes the wrong skin while it loads.
 - **Seasonal look** — for a dated window the site dresses up for the holidays:
-  string lights along the header and light snowfall over every skin, plus a
-  **🎄 Christmas** skin in the picker that anyone who hasn't chosen a skin
-  gets. It's on through 3 January 2027 (station time) and goes away by itself
-  the next day. The dates live in `meshradio/web/holiday.py`.
+  a **Christmas** skin with string lights along the header and light snowfall,
+  for every visitor (the skin picker is hidden meanwhile). It's on through
+  7 January 2027 (station time) and goes away by itself the next day, when
+  everyone's own skin choice comes back. The dates live in `meshradio/web/holiday.py`.
 - **Keyboard** — <kbd>Space</kbd> (or <kbd>K</kbd>) play/pause, <kbd>N</kbd> next track,
   <kbd>←</kbd>/<kbd>→</kbd> jump back or forward 10s, <kbd>↑</kbd>/<kbd>↓</kbd>
   volume, <kbd>M</kbd> mute, <kbd>?</kbd> help. They drive the on-screen

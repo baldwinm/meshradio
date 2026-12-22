@@ -271,16 +271,17 @@ async def _watch_ingest(bus: EventBus, health: dict) -> None:
 def _skin_from_cookie(tz):
     """Pick the page's skin, and its season while one is on (see holiday.py).
 
-    A season's skin is the default for anyone who hasn't chosen one, and is
-    only allowed during its window, so its cookie lapses back to the default
-    the day after."""
+    While a season is on, every visitor gets its skin whatever their cookie
+    says (the picker is hidden then). The cookie is left alone, so each
+    visitor's own choice comes back the day after the window closes."""
 
     async def skin_from_cookie(request: Request, call_next):
         season = holiday.current_season(tz)
-        allowed = (ALLOWED_SKINS | {season.name}) if season else ALLOWED_SKINS
-        default = season.name if season else DEFAULT_SKIN
-        skin = request.cookies.get("skin", default)
-        request.state.skin = skin if skin in allowed else default
+        if season:
+            request.state.skin = season.name
+        else:
+            skin = request.cookies.get("skin", DEFAULT_SKIN)
+            request.state.skin = skin if skin in ALLOWED_SKINS else DEFAULT_SKIN
         request.state.season = season
         return await call_next(request)
 

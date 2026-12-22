@@ -201,19 +201,19 @@
         target="_blank" rel="noopener">MIT License</a> · v{{ version }}</span>
       {# The skin is a once-in-a-while choice, so it lives down here rather
          than beside the navigation every visitor has to read past. #}
+      {# Hidden while a season is on: everyone gets its skin then. #}
+      {% if not request.state.season %}
       <label class="skin-pick">Skin
         <select id="skin-select" class="skin-select" title="Change skin">
           <option value="winamp" {{ 'selected' if request.state.skin == 'winamp' else '' }}>Winamp</option>
           <option value="itunes" {{ 'selected' if request.state.skin == 'itunes' else '' }}>iTunes</option>
           <option value="wmp" {{ 'selected' if request.state.skin == 'wmp' else '' }}>Media Player</option>
-          {% if request.state.season %}
-          <option value="{{ request.state.season.name }}" {{ 'selected' if request.state.skin == request.state.season.name else '' }}>{{ request.state.season.label }}</option>
-          {% endif %}
           {% if request.state.skin == 'aurora' %}
           <option value="aurora" selected>✨ Vaporwave</option>
           {% endif %}
         </select>
       </label>
+      {% endif %}
       {% if embed_mode %}
       <a class="coffee" href="https://www.buymeacoffee.com/meshradio" target="_blank"
          rel="noopener">☕ Buy me a coffee</a>
