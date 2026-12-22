@@ -12,9 +12,10 @@ from fastapi.responses import HTMLResponse
 from ... import config_overrides as overrides_mod
 from ..admin_auth import ADMIN_PATH
 from ..context import client_host, ctx_of
+from ..sessions import Pin
 from .common import ACTION_LABELS, checked_form, field, go, render, require_admin, settings_of
 from .config import set_override
-from .days import put_back
+from .days import pin_label, put_back
 
 router = APIRouter(prefix=ADMIN_PATH)
 
@@ -92,6 +93,17 @@ async def _undo_change_setting(request: Request, entry, data) -> str | None:
     return entry["before"]
 
 
+async def _undo_pin(request: Request, entry, data) -> str | None:
+    """Put back whatever was pinned before (or nothing). A pin whose last
+    day has passed since comes back already over, which is no pin at all."""
+    sessions = ctx_of(request).sessions
+    if sessions is None:
+        raise _UndoFailed("Pinning is for the public site.")
+    pin = Pin.load(data.get("pin"))
+    await sessions.set_pin(pin)
+    return pin_label(await sessions.pin())
+
+
 # How to reverse each undoable action; each returns the value the undo leaves.
 _UNDOERS = {
     "rename_theme": _undo_rename_theme,
@@ -100,6 +112,8 @@ _UNDOERS = {
     "fix_artists": _undo_fix_artists,
     "merge_artists": _undo_merge_artists,
     "change_setting": _undo_change_setting,
+    "pin_day": _undo_pin,
+    "unpin_day": _undo_pin,
 }
 UNDOABLE = set(_UNDOERS)
 

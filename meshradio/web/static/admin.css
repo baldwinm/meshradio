@@ -139,7 +139,7 @@ ul.effects { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .slider input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .slider output { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
 input.num { width: 110px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
-input[type="time"] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+input[type="time"], input[type="date"] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
 .quiet { display: grid; gap: 8px; }
 .quiet input[disabled] { opacity: 0.45; }
 

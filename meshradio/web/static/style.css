@@ -613,6 +613,13 @@ button.subtle:hover { color: var(--amber); }
   text-transform: uppercase; letter-spacing: 0.06em;
 }
 .day-banner .day-theme { font-family: Tahoma, Verdana, sans-serif; }
+.day-banner .day-latest {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0.12rem 0.5rem;
+  font-size: 0.72rem;
+}
 .day-banner .day-export {
   margin-left: auto;               /* flush right, always visible */
   align-self: center;

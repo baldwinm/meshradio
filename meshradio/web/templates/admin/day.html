@@ -27,6 +27,36 @@
   </p>
   <p class="small muted">Saving retitles and locks the day, the same as <code>meshradio --set-theme</code>. The other instance (public site or Pi) keeps its own title.</p>
 </section>
+{% if embed %}
+<section class="panel">
+  <h2>Now Playing {% if pin and pin.date == date %}<span class="chip">Pinned</span>{% endif %}</h2>
+  {% if pin and pin.date == date %}
+  <p>Visitors land on this day instead of the newest one through <b>{{ pin.until|day_label }}</b>. From the next day the newest day takes over again on its own.</p>
+  <form class="row" method="post" action="/admin/days/{{ date }}/pin">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="until">Last day
+      <input id="until" name="until" type="date" value="{{ pin.until }}" min="{{ [today, date]|max }}" max="{{ pin_max }}" required>
+    </label>
+    <button class="btn" type="submit">Change last day</button>
+  </form>
+  <form method="post" action="/admin/days/{{ date }}/unpin">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn danger" type="submit">Unpin</button>
+  </form>
+  {% else %}
+  <p class="small muted">Pin this day to keep it on Now Playing after newer days arrive. New visitors and idle tabs land on it; anyone already listening to a day they picked is left alone, and today's playlist is one press away on the page.{% if pin %} <b>{{ pin.date }}</b> is pinned through {{ pin.until|day_label }} now; pinning this day replaces it.{% endif %}</p>
+  {% if date <= today and tracks %}
+  <form class="row" method="post" action="/admin/days/{{ date }}/pin">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="until">Through
+      <input id="until" name="until" type="date" value="{{ pin_default }}" min="{{ [today, date]|max }}" max="{{ pin_max }}" required>
+    </label>
+    <button class="btn primary" type="submit">Pin to Now Playing</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+{% endif %}
 <div class="table-wrap">
   <table>
     <thead><tr><th></th><th>Song</th><th>Shared by</th><th>Posted</th><th></th></tr></thead>

@@ -18,8 +18,8 @@ import re
 import secrets
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, date, datetime, timedelta
 
 from ..bus import TRACK_READY, EventBus
 from ..db import Database
@@ -34,6 +34,45 @@ SESSION_COOKIE = "mr_sid"
 # rather than in memory so a cookie outlives a redeploy the way the snapshot
 # it names does.
 SECRET_KEY = "web.session_secret"
+
+# The settings row holding the pinned day (see ``Pin``), set from the admin
+# page. Empty when nothing is pinned.
+PIN_KEY = "admin.pinned_day"
+
+
+@dataclass(frozen=True)
+class Pin:
+    """A past day the admin page has put on Now Playing in place of the
+    newest one, through ``until`` (the station's calendar days, inclusive):
+    a playlist good enough to keep in front of visitors for a while, such as
+    a Christmas one posted a week early. Visitors land on it and idle tabs
+    stay on it, but nobody listening to a day they picked is moved, and once
+    ``until`` has passed the newest day takes over again on its own."""
+    date: str
+    until: str
+
+    def on(self, today: str) -> bool:
+        return today <= self.until
+
+    def dump(self) -> str:
+        return json.dumps(asdict(self), sort_keys=True)
+
+    @classmethod
+    def load(cls, raw: str | None) -> Pin | None:
+        """The stored pin, or None for none or for a row that doesn't read
+        as one (a pin is a nicety: a bad row must not stop the landing page)."""
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+            pin = cls(str(data["date"]), str(data["until"]))
+            date.fromisoformat(pin.date)
+            date.fromisoformat(pin.until)
+        except (ValueError, TypeError, KeyError):
+            log.error("pinned day unreadable; ignoring it")
+            return None
+        return pin
+
 
 # A cookie is ``<sid>.<signature>``: the session id (secrets.token_hex(16),
 # the key in memory and on disk) and the first 32 hex digits of an HMAC over
@@ -161,6 +200,8 @@ class SessionManager:
         self._rolled_day: str | None = None   # last day the watcher rolled tabs to
         self._secret: bytes | None = None     # cookie signing key, see secret()
         self._secret_lock = asyncio.Lock()
+        self._pin: Pin | None = None          # see pin()
+        self._pin_loaded = False
 
     def count(self) -> int:
         return len(self._sessions)
@@ -178,6 +219,41 @@ class SessionManager:
                         await self._db.set_setting(SECRET_KEY, stored)
                     self._secret = bytes.fromhex(stored)
         return self._secret
+
+    async def pin(self) -> Pin | None:
+        """The pinned day while its pin is in force, else None. Read from
+        the settings table once, then kept: only ``set_pin`` changes it."""
+        if not self._pin_loaded:
+            self._pin = Pin.load(await self._db.get_setting(PIN_KEY))
+            self._pin_loaded = True
+        pin = self._pin
+        return pin if pin is not None and pin.on(self._today()) else None
+
+    async def stored_pin(self) -> Pin | None:
+        """The pin as saved, in force or not (the admin page shows both)."""
+        await self.pin()
+        return self._pin
+
+    async def set_pin(self, pin: Pin | None) -> int:
+        """Pin a day (or, with None, unpin), and move every parked tab onto
+        the day visitors now land on. Returns how many moved."""
+        await self._db.set_setting(PIN_KEY, pin.dump() if pin else "")
+        self._pin, self._pin_loaded = pin, True
+        moved = 0
+        for session in list(self._sessions.values()):
+            player = session.player
+            if _parked(player):
+                before = player.day
+                await self._cue_latest(player)
+                moved += player.day != before
+        if pin:
+            log.info("pinned %s until %s: moved %d idle session(s)", pin.date, pin.until, moved)
+        else:
+            log.info("unpinned: moved %d idle session(s)", moved)
+        return moved
+
+    def _today(self) -> str:
+        return datetime.now(self._tz).date().isoformat()
 
     async def get(self, sid: str) -> Session:
         """The visitor's session, opened (fresh or from its snapshot) if it
@@ -307,9 +383,18 @@ class SessionManager:
         return newest
 
     async def _cue_latest(self, player: PlayerService) -> None:
-        """Cue the newest day that has songs. A no-op when the player is already
-        parked on that newest day, so a listener keeps their spot; otherwise it
-        moves them forward. Callers decide whether to spare active playback."""
+        """Cue the day visitors land on: the pinned day while a pin is in
+        force, otherwise the newest day that has songs. A no-op when the
+        player is already parked on that day, so a listener keeps their spot;
+        otherwise it moves them there. Callers decide whether to spare active
+        playback."""
+        pin = await self.pin()
+        if pin is not None:
+            if player.day == pin.date and player.current is not None:
+                return
+            if await player.cue_day(pin.date):
+                return
+            # The pinned day has lost all its songs: fall through to newest.
         newest = await self._newest_day_with_tracks()
         if newest is None:
             return
@@ -318,6 +403,11 @@ class SessionManager:
             # session has caught up with the day's new songs in restore().)
             return
         await player.cue_day(newest)
+
+    async def newest_day(self) -> str | None:
+        """The newest day with songs, pin or no pin (Now Playing links it
+        while a pinned day is showing)."""
+        return await self._newest_day_with_tracks()
 
     async def _watch_new_days(self) -> None:
         """When the first song of a newer day lands, roll idle open tabs onto it
@@ -332,6 +422,10 @@ class SessionManager:
 
     async def _advance_idle_to_newest(self, track: dict | None) -> None:
         if not track or track.get("source") == "radio" or not self._sessions:
+            return
+        if await self.pin() is not None:
+            # Idle tabs stay on the pinned day; the next request after the
+            # pin lapses moves them (``_refresh``).
             return
         # Cheap pre-filter: only a track on a day newer than the last one we
         # rolled to can change anything, so backfill of old days never hits
