@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en" data-skin="{{ request.state.skin }}">
+<html lang="en" data-skin="{{ request.state.skin }}"
+      {%- if request.state.season %} data-season="{{ request.state.season.name }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -205,6 +206,9 @@
           <option value="winamp" {{ 'selected' if request.state.skin == 'winamp' else '' }}>Winamp</option>
           <option value="itunes" {{ 'selected' if request.state.skin == 'itunes' else '' }}>iTunes</option>
           <option value="wmp" {{ 'selected' if request.state.skin == 'wmp' else '' }}>Media Player</option>
+          {% if request.state.season %}
+          <option value="{{ request.state.season.name }}" {{ 'selected' if request.state.skin == request.state.season.name else '' }}>{{ request.state.season.label }}</option>
+          {% endif %}
           {% if request.state.skin == 'aurora' %}
           <option value="aurora" selected>✨ Vaporwave</option>
           {% endif %}

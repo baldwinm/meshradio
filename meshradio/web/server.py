@@ -36,7 +36,7 @@ from ..db import Database
 from ..media.player import PlayerService
 from ..runtime import supervise
 from . import admin as admin_pages
-from . import routes_api, routes_ingest, routes_pages, ws
+from . import holiday, routes_api, routes_ingest, routes_pages, ws
 from .admin_auth import ADMIN_PATH, AdminSettings
 from .context import WebContext, absolute_url, is_https
 from .middleware import CountErrors, OriginGuard, SecurityHeaders
@@ -139,7 +139,7 @@ def create_app(
     )
     app.mount("/static", VersionedStatic(directory=_HERE / "static"), name="static")
 
-    app.middleware("http")(_skin_from_cookie)
+    app.middleware("http")(_skin_from_cookie(player.tz))
 
     # Per-visitor sessions (public embed hosting) vs one communal player
     # (the appliance). A cookie names the session; each browser gets its own.
@@ -268,10 +268,23 @@ async def _watch_ingest(bus: EventBus, health: dict) -> None:
         sub.close()
 
 
-async def _skin_from_cookie(request: Request, call_next):
-    skin = request.cookies.get("skin", DEFAULT_SKIN)
-    request.state.skin = skin if skin in ALLOWED_SKINS else DEFAULT_SKIN
-    return await call_next(request)
+def _skin_from_cookie(tz):
+    """Pick the page's skin, and its season while one is on (see holiday.py).
+
+    A season's skin is the default for anyone who hasn't chosen one, and is
+    only allowed during its window, so its cookie lapses back to the default
+    the day after."""
+
+    async def skin_from_cookie(request: Request, call_next):
+        season = holiday.current_season(tz)
+        allowed = (ALLOWED_SKINS | {season.name}) if season else ALLOWED_SKINS
+        default = season.name if season else DEFAULT_SKIN
+        skin = request.cookies.get("skin", default)
+        request.state.skin = skin if skin in allowed else default
+        request.state.season = season
+        return await call_next(request)
+
+    return skin_from_cookie
 
 
 def _add_session_cookies(app: FastAPI, sessions: SessionManager) -> None:
