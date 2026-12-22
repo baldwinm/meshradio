@@ -1374,7 +1374,7 @@ html[data-skin="aurora"] .stat-n { color: #29ffe3; text-shadow: 0 0 10px rgb(41 
 html[data-skin="aurora"] .badge { color: #ff6ec7; }
 html[data-skin="aurora"] select option { background: #23123f; color: #f2e9ff; }
 
-/* ---- Christmas (seasonal; only offered while the season is on, see
+/* ---- Christmas (seasonal; everyone gets it while the season is on, see
    holiday.py). Pine green, cranberry red, candle gold, snow white. ------- */
 html[data-skin="christmas"] {
   --bg: #0b1f15;

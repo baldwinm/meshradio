@@ -1,10 +1,10 @@
 """Seasonal dress-up: a dated window during which the site wears a holiday look.
 
 While a season is on, every page gets ``<html data-season="...">`` (snow and
-string lights over whatever skin is showing) and the season's own skin joins
-the picker. Visitors who never picked a skin get the season's skin; anyone who
-chose one keeps it. Once the window closes it all goes away by itself, with no
-deploy: a leftover ``skin=christmas`` cookie falls back to the default skin.
+string lights) and the season's own skin, for everyone: the footer's skin
+picker is hidden for the season. Once the window
+closes it all goes away by itself, with no deploy, and each visitor's own
+``skin`` cookie (never touched) brings back the skin they had chosen.
 
 The dates are the station's calendar days (``[player] timezone``), first and
 last both included.
@@ -19,7 +19,6 @@ from datetime import date, datetime, tzinfo
 @dataclass(frozen=True)
 class Season:
     name: str  # the data-season value, and the skin's name
-    label: str  # how the skin reads in the footer picker
     first: date
     last: date  # inclusive
 
@@ -28,7 +27,7 @@ class Season:
 
 
 SEASONS: tuple[Season, ...] = (
-    Season("christmas", "🎄 Christmas", date(2026, 12, 22), date(2027, 1, 3)),
+    Season("christmas", date(2026, 12, 22), date(2027, 1, 7)),
 )
 
 
