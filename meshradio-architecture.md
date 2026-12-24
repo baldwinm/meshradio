@@ -642,7 +642,9 @@ are caught up from the furthest song they still hold.
   requests, weekly and on demand, and Dependabot opens a weekly grouped PR for
   the lock and the pinned actions. The audit deliberately doesn't run on push:
   an advisory against a library on a path the radio never touches shouldn't
-  hold a deploy. [codeql.yml](.github/workflows/codeql.yml) runs
+  hold a deploy. An advisory with no fixed release yet, on a path the radio
+  doesn't use, is skipped by ID in audit.yml with the reason beside it, and
+  the entry comes out once a fixed release reaches the lock. [codeql.yml](.github/workflows/codeql.yml) runs
   GitHub's CodeQL analysis over our own Python and JavaScript (vendored
   `*.min.js` and the tests skipped) on pull requests, pushes to `main` and
   weekly; findings show under Security → Code scanning. The test job runs the suite on Python 3.11, 3.12 and 3.13,
