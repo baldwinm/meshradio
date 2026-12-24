@@ -27,4 +27,17 @@ jobs:
       # media packages included), no dev tooling, no hashes (pip-audit only
       # needs names and versions), and not the project itself (not on PyPI).
       - run: uv export --locked --all-extras --no-dev --no-hashes --no-emit-project -o requirements.txt
-      - run: uvx pip-audit --no-deps --desc on -r requirements.txt
+      # Advisories accepted for now, each with why it doesn't reach the radio.
+      # Remove an entry once a fixed release is in the lock (Dependabot's
+      # weekly PR picks it up); pip-audit then checks that package again.
+      #
+      # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), Pillow 13.0.0: ImageMath divide
+      # or modulo by -1 on a crafted signed 32-bit TIFF crashes the process.
+      # No fixed Pillow release yet (12.x carries this and three more).
+      # Pillow comes in only through luma.oled, in the Pi-only `hw` extra:
+      # Render's build (`uv sync --no-dev`) never installs it, nothing in
+      # meshradio or luma uses ImageMath, and the OLED code never opens an
+      # image from outside the device.
+      - run: >-
+          uvx pip-audit --no-deps --desc on -r requirements.txt
+          --ignore-vuln GHSA-rr9w-vmjp-9cg9
