@@ -104,6 +104,13 @@ async def _undo_pin(request: Request, entry, data) -> str | None:
     return pin_label(await sessions.pin())
 
 
+async def _undo_copy_tracks(request: Request, entry, data) -> str | None:
+    db = ctx_of(request).db
+    for track_id in data["track_ids"]:
+        await db.delete_track_copy(track_id)
+    return "taken off again"
+
+
 # How to reverse each undoable action; each returns the value the undo leaves.
 _UNDOERS = {
     "rename_theme": _undo_rename_theme,
@@ -114,6 +121,7 @@ _UNDOERS = {
     "change_setting": _undo_change_setting,
     "pin_day": _undo_pin,
     "unpin_day": _undo_pin,
+    "copy_tracks": _undo_copy_tracks,
 }
 UNDOABLE = set(_UNDOERS)
 

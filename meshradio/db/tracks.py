@@ -134,6 +134,50 @@ class TrackQueries(ThemeQueries):
         )
         return row is not None
 
+    async def copy_track_to_theme(self, track_id: int, theme_id: int) -> dict[str, Any] | None:
+        """Put a copy of a song on another day's playlist (the admin page's
+        "Add to another day"), leaving the original where it is. Returns the
+        new row, or None when the song is gone or that day already has it
+        (or had it removed by hand).
+
+        The copy keeps everything about the song (details, length, cache
+        state, who shared it and when, so it sorts after the day's own
+        songs when copied from a later day) but not its plays. Its dedupe
+        hash names the day it was copied to, so it can't collide with the
+        original's, and a re-read of the channel can't add the song again on
+        the original day (that one still holds it)."""
+        async with self.transaction():
+            track = await self.track_by_id(track_id)
+            if track is None:
+                return None
+            already = await self._fetchone(
+                "SELECT 1 FROM tracks WHERE theme_id=? AND video_id=? LIMIT 1",
+                (theme_id, track["video_id"]),
+            )
+            if already is not None or await self.is_deleted(theme_id, track["video_id"]):
+                return None
+            cols = [
+                c for c in track
+                if c not in ("id", "theme_id", "dedupe_hash", "ingested_at", "last_played_at")
+            ]
+            dh = dedupe_hash(f"copy:{theme_id}", track["sender"] or "", track["video_id"],
+                             track["mesh_ts"] or 0)
+            cur = await self.db.execute(
+                f"INSERT INTO tracks({','.join(cols)},theme_id,dedupe_hash,ingested_at) "
+                f"VALUES({','.join('?' * len(cols))},?,?,?)",
+                (*(track[c] for c in cols), theme_id, dh, utcnow()),
+            )
+            assert cur.lastrowid is not None
+            return await self.track_by_id(cur.lastrowid)
+
+    async def delete_track_copy(self, track_id: int) -> bool:
+        """Undo ``copy_track_to_theme``: drop the copy and its plays, leaving
+        no tombstone (the song was never on the channel for that day)."""
+        async with self.transaction():
+            await self.db.execute("DELETE FROM plays WHERE track_id=?", (track_id,))
+            cur = await self.db.execute("DELETE FROM tracks WHERE id=?", (track_id,))
+            return cur.rowcount > 0
+
     async def delete_track(self, track_id: int) -> dict[str, Any] | None:
         """Remove one song from the archive for good. Returns the deleted row.
 

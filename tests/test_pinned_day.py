@@ -169,3 +169,57 @@ async def test_the_pi_has_no_pinning(db, bus, tmp_path):
         assert "Pin to Now Playing" not in (await client.get(f"/admin/days/{OLD}")).text
         resp = await admin_post(client, f"/admin/days/{OLD}/pin", until=_days_from_now(3))
         assert resp.status_code == 404
+
+
+# -- adding songs to another day ----------------------------------------------
+
+XMAS, EVE = "2026-12-19", "2026-12-24"
+
+
+async def test_admin_adds_songs_to_another_day_and_undo_takes_them_off(db, bus, tmp_path):
+    await make_ready_on(db, OLD_VID, XMAS, title="Last Christmas")
+    carol = await make_ready_on(db, NEW_VID, EVE, title="Silent Night")
+    other = await make_ready_on(db, "ccccccccccc", EVE, title="Not Christmas")
+    app = _admin_app(db, bus, tmp_path)
+    await app.state.sessions.set_pin(Pin(XMAS, _days_from_now(2)))
+    async with client_for(app) as visitor, client_for(app, visited=False) as client:
+        assert (await visitor.get("/api/state")).json()["queue"] == []
+        await sign_in(client)
+        page = (await client.get(f"/admin/days/{EVE}")).text
+        assert f'value="{XMAS}"' in page            # the pinned day is the default
+        resp = await admin_post(client, f"/admin/days/{EVE}/copy",
+                                to=XMAS, track=str(carol["id"]))
+        assert resp.headers["location"].startswith(f"/admin/days/{XMAS}?done=")
+        assert [t["video_id"] for t in await db.tracks_for_day(XMAS)] == [OLD_VID, NEW_VID]
+        # A tab already parked on the pinned day picks the song up at once.
+        queue = (await visitor.get("/api/state")).json()["queue"]
+        assert [q["video_id"] for q in queue] == [NEW_VID]
+        assert {t["video_id"] for t in await db.tracks_for_day(EVE)} == {NEW_VID, other["video_id"]}
+
+        # A second try finds it already there and changes nothing.
+        again = await admin_post(client, f"/admin/days/{EVE}/copy",
+                                 to=XMAS, track=str(carol["id"]))
+        assert "already has" in (await client.get(again.headers["location"])).text
+
+        [entry] = [e for e in await db.admin_log_entries("changes")
+                   if e["action"] == "copy_tracks"]
+        assert entry["after"] == "Silent Night"
+        await admin_post(client, f"/admin/log/{entry['id']}/undo")
+        assert [t["video_id"] for t in await db.tracks_for_day(XMAS)] == [OLD_VID]
+        assert len(await db.tracks_for_day(EVE)) == 2
+        # No tombstone: it could be added again.
+        assert not await db.removed_track(XMAS, NEW_VID)
+
+
+async def test_adding_songs_needs_a_pick_and_a_real_day(db, bus, tmp_path):
+    song = await make_ready_on(db, NEW_VID, EVE)
+    app = _admin_app(db, bus, tmp_path)
+    async with client_for(app, visited=False) as client:
+        await sign_in(client)
+        for data, words in [
+            ({"to": XMAS}, "Tick the songs"),
+            ({"to": "2026-12-01", "track": str(song["id"])}, "no playlist"),
+            ({"to": EVE, "track": str(song["id"])}, "different day"),
+        ]:
+            resp = await admin_post(client, f"/admin/days/{EVE}/copy", **data)
+            assert words in (await client.get(resp.headers["location"])).text

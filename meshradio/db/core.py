@@ -16,8 +16,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -133,7 +134,18 @@ class Core:
         async with self._write_lock:
             token = _TXN_OWNER.set(asyncio.current_task())
             try:
-                await self.db.execute("BEGIN IMMEDIATE")
+                try:
+                    await self.db.execute("BEGIN IMMEDIATE")
+                except asyncio.CancelledError:
+                    # aiosqlite runs the BEGIN on its own thread whether or
+                    # not this task is still waiting for it, so a task
+                    # cancelled here (a service stopping) left the connection
+                    # inside a transaction no one owned, and the next writer
+                    # failed with "cannot start a transaction within a
+                    # transaction". The ROLLBACK queues behind it and undoes it.
+                    with suppress(sqlite3.OperationalError):
+                        await self.db.execute("ROLLBACK")
+                    raise
                 try:
                     yield
                 except BaseException:
