@@ -43,6 +43,7 @@ ACTION_LABELS = {
     "create_theme": "Named a day",
     "pin_day": "Pinned a day to Now Playing",
     "unpin_day": "Unpinned a day",
+    "copy_tracks": "Added songs to another day",
     "remove_track": "Removed song",
     "restore_track": "Put a song back",
     "edit_track": "Edited song",

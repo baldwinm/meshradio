@@ -57,12 +57,15 @@
   {% endif %}
 </section>
 {% endif %}
+{# The checkboxes belong to the copy form below the table (form=), so the
+   table needs no form of its own around it. #}
 <div class="table-wrap">
   <table>
-    <thead><tr><th></th><th>Song</th><th>Shared by</th><th>Posted</th><th></th></tr></thead>
+    <thead><tr><th></th><th></th><th>Song</th><th>Shared by</th><th>Posted</th><th></th></tr></thead>
     <tbody>
     {% for t in tracks %}
       <tr>
+        <td><input type="checkbox" name="track" value="{{ t.id }}" form="copy-form" aria-label="Pick {{ t.title or t.video_id }}"></td>
         <td><img class="thumb" src="https://i.ytimg.com/vi/{{ t.video_id }}/mqdefault.jpg" alt="" loading="lazy" width="56" height="32"></td>
         <td>{{ t.title or t.video_id }}{% if t.meta_edited_at %} <span class="chip dim">edited</span>{% endif %}<br><span class="muted small">{{ t.artist or "" }}</span></td>
         <td>{{ t.sender }}</td>
@@ -73,9 +76,22 @@
         </td>
       </tr>
     {% else %}
-      <tr><td colspan="5" class="muted">No songs on this day.</td></tr>
+      <tr><td colspan="6" class="muted">No songs on this day.</td></tr>
     {% endfor %}
     </tbody>
   </table>
 </div>
+{% if tracks %}
+<section class="panel">
+  <h2>Add to another day</h2>
+  <form id="copy-form" class="row" method="post" action="/admin/days/{{ date }}/copy">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="copy-to">Day
+      <input id="copy-to" name="to" type="date" value="{{ copy_default }}" max="{{ today }}" required>
+    </label>
+    <button class="btn" type="submit">Add the ticked songs</button>
+  </form>
+  <p class="small muted">Tick songs above to put them on that day's playlist too, say late Christmas songs onto a pinned Christmas day. They stay on this day as well, and the activity log can undo it.</p>
+</section>
+{% endif %}
 {% endblock %}

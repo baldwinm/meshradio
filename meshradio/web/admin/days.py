@@ -1,5 +1,6 @@
-"""Days and songs: retitle a day, pin one to Now Playing (public site),
-correct or remove a song, retry one that failed, and put removed songs back."""
+"""Days and songs: retitle a day, pin one to Now Playing (public site), add
+songs to another day, correct or remove a song, retry one that failed, and put
+removed songs back."""
 
 from __future__ import annotations
 
@@ -97,8 +98,9 @@ async def day_page(request: Request, date: str, done: int | None = None, error: 
         untitled=theme["title"] == untitled_theme(date),
         prev_day=prev_day, next_day=next_day,
         banner=banner, labels=ACTION_LABELS, error=error,
-        pin=await ctx.sessions.pin() if ctx.sessions is not None else None,
+        pin=(pin := await ctx.sessions.pin() if ctx.sessions is not None else None),
         today=today, pin_default=_pin_default(date, today),
+        copy_default=pin.date if pin and pin.date != date else "",
         pin_max=(Date.fromisoformat(today) + timedelta(days=PIN_MAX_DAYS)).isoformat(),
     )
 
@@ -127,6 +129,47 @@ async def rename_day(request: Request, date: str):
     )
     ctx.invalidate()
     return go(f"{ADMIN_PATH}/days/{date}", done=entry)
+
+
+@router.post("/days/{date}/copy")
+async def copy_to_day(request: Request, date: str):
+    """Add the checked songs to another day's playlist as well, say a few
+    late Christmas songs onto a pinned Christmas day. The originals stay."""
+    _token, form = await checked_form(request)
+    ctx = ctx_of(request)
+    await _day_or_404(request, date)
+    page = f"{ADMIN_PATH}/days/{date}"
+    to = field(form, "to")
+    ids = {int(v) for v in form.get("track", []) if v.isdigit()}
+    if not ids:
+        return go(page, error="Tick the songs to add first.")
+    if to == date:
+        return go(page, error="Pick a different day to add them to.")
+    target = await ctx.db.latest_theme_for_date(to) if ISO_DATE.match(to) else None
+    if target is None:
+        return go(page, error="That day has no playlist to add to.")
+    on_day = {t["id"]: t for t in await ctx.db.tracks_for_day(date)}
+    copies, skipped = [], 0
+    for track_id in sorted(ids):
+        if track_id not in on_day:
+            continue
+        copy = await ctx.db.copy_track_to_theme(track_id, target["id"])
+        if copy is None:
+            skipped += 1
+        else:
+            copies.append(copy)
+    if not copies:
+        return go(page, error=f"{to} already has {'that song' if skipped == 1 else 'those songs'}.")
+    entry = await ctx.db.log_admin(
+        "copy_tracks", ip=client_host(request), target=to,
+        before=f"from {date}",
+        after=", ".join(_song_label(c) for c in copies),
+        undo={"track_ids": [c["id"] for c in copies]},
+    )
+    ctx.invalidate()
+    if ctx.sessions is not None:
+        await ctx.sessions.recue_day(to)
+    return go(f"{ADMIN_PATH}/days/{to}", done=entry)
 
 
 # -- pinning a day to Now Playing (public site) --------------------------------

@@ -552,7 +552,7 @@ What keeps it safe:
 - **The activity log** (`/admin/log`) records every sign-in and every change,
   with the value before and after, for a year — including fixes made with
   `--set-theme` and `--delete-track`, marked CLI. Renames, removals, song edits,
-  artist fixes, artist merges and pins each carry an **Undo**, which adds an entry rather than
+  artist fixes, artist merges, pins and songs added to another day each carry an **Undo**, which adds an entry rather than
   erasing one.
 - **Pinning a day** (public site, on a day's screen) keeps a past playlist
   on Now Playing through a last day you pick, at most 60 days out: new
@@ -560,6 +560,10 @@ What keeps it safe:
   already listening is moved, and the page still offers today's playlist
   with one press. It ends by itself after the last day; **Unpin** ends it
   sooner, and both have an Undo.
+- **Adding songs to another day** (on a day's screen): tick songs and pick a
+  day to put them on that day's playlist too, for example late Christmas
+  songs onto a pinned Christmas day. They stay where they were as well, and
+  Undo takes the copies off again.
 - **Removing a song** shows what goes (the song, its plays) and needs the day's
   date typed to confirm. A backup is taken first (at most one every ten
   minutes, so a clean-up doesn't rotate the scheduled ones out). The removal

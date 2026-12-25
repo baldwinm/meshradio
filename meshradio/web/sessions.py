@@ -252,6 +252,14 @@ class SessionManager:
             log.info("unpinned: moved %d idle session(s)", moved)
         return moved
 
+    async def recue_day(self, day: str) -> None:
+        """Reload ``day`` into every parked tab sitting on it, so songs the
+        admin page just added to it show up without waiting for a reap."""
+        for session in list(self._sessions.values()):
+            player = session.player
+            if _parked(player) and player.day == day:
+                await player.cue_day(day)
+
     def _today(self) -> str:
         return datetime.now(self._tz).date().isoformat()
 
