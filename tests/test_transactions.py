@@ -8,6 +8,7 @@ a track the cacher had just finished). Writers now serialise behind
 that the same helper makes possible."""
 
 import asyncio
+import contextlib
 
 import pytest
 
@@ -91,3 +92,21 @@ async def test_transaction_is_owned_by_the_entering_task(db):
     await task
     assert order == ["parent", "child"]
     assert await db.get_setting("child") == "wrote"
+
+
+async def test_a_writer_cancelled_while_beginning_leaves_no_transaction_open(db):
+    """Cancelling a task as it waits for BEGIN (a service stopping mid-write)
+    used to leave the connection inside a transaction nobody owned, so the
+    next writer failed: test_cacher's shared-client test hit it now and then."""
+    for _ in range(20):
+        async def writer():
+            async with db.transaction():
+                await db.db.execute("SELECT 1")
+
+        task = asyncio.create_task(writer())
+        await asyncio.sleep(0)          # it has queued its BEGIN
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        async with db.transaction():
+            pass
