@@ -67,7 +67,7 @@ async def days_list(request: Request, month: str = "", untitled: str = ""):
     if not ISO_MONTH.match(month) or month not in months:
         month = months[0] if months else ""
     rows = [d for d in all_days if d["date"].startswith(month)]
-    pin = await ctx.sessions.pin() if ctx.sessions is not None else None
+    pin = await _current_pin(request)
     return render(request, "days.html", token, section="days", days=rows,
                   untitled=False, months=months, month=month, pin=pin)
 
@@ -92,13 +92,14 @@ async def day_page(request: Request, date: str, done: int | None = None, error: 
     next_day = known[index + 1] if 0 <= index < len(known) - 1 else None
     banner = await ctx.db.admin_log_entry(done) if done else None
     today = ctx.today()
+    pin = await _current_pin(request)
     return render(
         request, "day.html", token, section="days",
         date=date, theme=theme, tracks=await ctx.db.tracks_for_day(date),
         untitled=theme["title"] == untitled_theme(date),
         prev_day=prev_day, next_day=next_day,
         banner=banner, labels=ACTION_LABELS, error=error,
-        pin=(pin := await ctx.sessions.pin() if ctx.sessions is not None else None),
+        pin=pin,
         today=today, pin_default=_pin_default(date, today),
         copy_default=pin.date if pin and pin.date != date else "",
         pin_max=(Date.fromisoformat(today) + timedelta(days=PIN_MAX_DAYS)).isoformat(),
@@ -148,16 +149,7 @@ async def copy_to_day(request: Request, date: str):
     target = await ctx.db.latest_theme_for_date(to) if ISO_DATE.match(to) else None
     if target is None:
         return go(page, error="That day has no playlist to add to.")
-    on_day = {t["id"]: t for t in await ctx.db.tracks_for_day(date)}
-    copies, skipped = [], 0
-    for track_id in sorted(ids):
-        if track_id not in on_day:
-            continue
-        copy = await ctx.db.copy_track_to_theme(track_id, target["id"])
-        if copy is None:
-            skipped += 1
-        else:
-            copies.append(copy)
+    copies, skipped = await _copy_tracks(request, date, ids, target["id"])
     if not copies:
         return go(page, error=f"{to} already has {'that song' if skipped == 1 else 'those songs'}.")
     entry = await ctx.db.log_admin(
@@ -172,7 +164,32 @@ async def copy_to_day(request: Request, date: str):
     return go(f"{ADMIN_PATH}/days/{to}", done=entry)
 
 
+async def _copy_tracks(
+    request: Request, date: str, ids: set[int], theme_id: int
+) -> tuple[list[dict[str, Any]], int]:
+    """Copy the songs of ``date`` among ``ids`` onto ``theme_id``, in id order.
+    Returns the copies and how many the target day already had; ids that
+    aren't on ``date`` are ignored."""
+    db = ctx_of(request).db
+    on_day = {t["id"] for t in await db.tracks_for_day(date)}
+    copies, skipped = [], 0
+    for track_id in sorted(ids & on_day):
+        copy = await db.copy_track_to_theme(track_id, theme_id)
+        if copy is None:
+            skipped += 1
+        else:
+            copies.append(copy)
+    return copies, skipped
+
+
 # -- pinning a day to Now Playing (public site) --------------------------------
+
+
+async def _current_pin(request: Request) -> Pin | None:
+    """The pin in force, or None (always None on the Pi, which has no pins)."""
+    sessions = ctx_of(request).sessions
+    return await sessions.pin() if sessions is not None else None
+
 
 
 def _sessions_or_404(request: Request) -> SessionManager:
